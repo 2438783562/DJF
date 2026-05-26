@@ -1,0 +1,1587 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>难言明 | 太空空间站</title>
+<style>
+  :root {
+    --cyan: #00f0ff;
+    --magenta: #d400ff;
+    --purple: #7b2fff;
+    --gold: #ffb800;
+    --dark: #06060f;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #000;
+    overflow: hidden;
+    font-family: 'Courier New', 'Source Code Pro', 'Microsoft YaHei', monospace;
+    cursor: grab;
+  }
+  body:active { cursor: grabbing; }
+  body.pointer { cursor: pointer; }
+
+  canvas { display: block; position: fixed; top: 0; left: 0; z-index: 1; }
+
+  /* 扫描线覆盖 */
+  .scanlines {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.03) 2px,
+      rgba(0,0,0,0.03) 4px
+    );
+    z-index: 2; pointer-events: none;
+  }
+
+  /* 暗角 */
+  .vignette {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,0.6) 100%);
+    z-index: 2; pointer-events: none;
+  }
+
+  /* 底部提示 */
+  .hint {
+    position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+    color: var(--cyan); font-size: 13px; z-index: 10;
+    letter-spacing: 3px; opacity: 0.7;
+    animation: hintPulse 2s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes hintPulse {
+    0%,100%{opacity:0.4;} 50%{opacity:1;}
+  }
+
+  /* 加载画面 */
+  #loading {
+    position: fixed; inset: 0; z-index: 999;
+    background: var(--dark);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    transition: opacity 0.8s, visibility 0.8s;
+  }
+  #loading.hidden { opacity: 0; visibility: hidden; }
+  #loading .glitch-text {
+    font-size: 48px; font-weight: bold;
+    color: var(--cyan); letter-spacing: 8px;
+    text-shadow: 0 0 20px var(--cyan), 0 0 40px var(--cyan), 0 0 80px var(--purple);
+    animation: glitchAnim 1s infinite;
+  }
+  @keyframes glitchAnim {
+    0%,90%,100%{transform:translate(0);}
+    92%{transform:translate(-3px,2px);}
+    94%{transform:translate(3px,-1px);}
+    96%{transform:translate(-2px,-2px);}
+    98%{transform:translate(2px,1px);}
+  }
+  #loading .loader-bar {
+    margin-top: 30px; width: 200px; height: 2px;
+    background: rgba(255,255,255,0.1);
+    position: relative; overflow: hidden;
+  }
+  #loading .loader-bar::after {
+    content: ''; position: absolute; top:0; left:0;
+    height: 100%; width: 60%;
+    background: var(--cyan);
+    animation: loadBar 1.5s ease-in-out infinite;
+    box-shadow: 0 0 10px var(--cyan);
+  }
+  @keyframes loadBar {
+    0%{left:-60%;} 100%{left:100%;}
+  }
+
+  /* 简历弹窗 */
+  #resume-modal {
+    position: fixed; inset: 0; z-index: 100;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; visibility: hidden;
+    transition: opacity 0.4s, visibility 0.4s;
+    pointer-events: none;
+  }
+  #resume-modal.active { opacity: 1; visibility: visible; pointer-events: auto; }
+  #resume-modal .backdrop {
+    position: absolute; inset: 0;
+    background: rgba(0,0,0,0.85);
+    backdrop-filter: blur(10px);
+  }
+  #resume-modal .modal-card {
+    position: relative;
+    width: min(680px, 92vw); max-height: 85vh;
+    overflow-y: auto;
+    background: linear-gradient(135deg, rgba(10,10,30,0.95), rgba(20,5,35,0.95));
+    border: 1px solid rgba(0,240,255,0.3);
+    box-shadow:
+      0 0 30px rgba(0,240,255,0.15),
+      0 0 60px rgba(180,0,255,0.1),
+      inset 0 0 30px rgba(0,240,255,0.03);
+    padding: 40px 36px;
+    border-radius: 4px;
+    color: #d0d8e8;
+    font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  }
+  #resume-modal .modal-card::-webkit-scrollbar { width: 4px; }
+  #resume-modal .modal-card::-webkit-scrollbar-thumb { background: var(--cyan); border-radius: 2px; }
+  #resume-modal .modal-card h2 {
+    font-size: 28px; color: var(--cyan);
+    text-shadow: 0 0 15px var(--cyan);
+    margin-bottom: 6px; letter-spacing: 4px;
+  }
+  #resume-modal .modal-card .subtitle {
+    font-size: 13px; color: var(--purple); margin-bottom: 24px;
+    letter-spacing: 2px;
+  }
+  #resume-modal .modal-card .section-title {
+    font-size: 16px; color: var(--gold); margin: 20px 0 10px;
+    padding-bottom: 6px; border-bottom: 1px solid rgba(255,184,0,0.3);
+    letter-spacing: 3px;
+  }
+  #resume-modal .modal-card .tags {
+    display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0;
+  }
+  #resume-modal .modal-card .tag {
+    padding: 4px 12px; font-size: 12px;
+    border: 1px solid var(--cyan);
+    color: var(--cyan); border-radius: 2px;
+    background: rgba(0,240,255,0.05);
+  }
+  #resume-modal .modal-card .project-card {
+    margin: 12px 0; padding: 16px 20px;
+    border-left: 2px solid var(--magenta);
+    background: rgba(212,0,255,0.05);
+    border-radius: 0 4px 4px 0;
+  }
+  #resume-modal .modal-card .project-card h4 { color: var(--magenta); margin-bottom: 6px; }
+  #resume-modal .modal-card .project-card p { font-size: 13px; line-height: 1.7; color: #b0b8c8; }
+  #resume-modal .modal-card .contact-info {
+    display: flex; flex-wrap: wrap; gap: 16px;
+    font-size: 13px; color: #8890a0;
+  }
+  #resume-modal .modal-card .close-btn {
+    position: sticky; top: 0; float: right;
+    width: 36px; height: 36px;
+    background: transparent; border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; font-size: 18px; cursor: pointer;
+    border-radius: 2px; transition: all 0.3s;
+    z-index: 10;
+  }
+  #resume-modal .modal-card .close-btn:hover {
+    border-color: var(--magenta);
+    box-shadow: 0 0 15px rgba(212,0,255,0.4);
+  }
+  #resume-modal .modal-card .motto {
+    text-align: center; margin-top: 28px; padding-top: 20px;
+    border-top: 1px solid rgba(255,255,255,0.1);
+    color: var(--gold); font-size: 15px; letter-spacing: 3px;
+    text-shadow: 0 0 10px var(--gold);
+  }
+
+  /* 作品展示区 */
+  .works-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 12px; margin-top: 10px;
+  }
+  .works-grid .work-item {
+    padding: 20px 14px; text-align: center;
+    border: 1px dashed rgba(0,240,255,0.2);
+    border-radius: 4px; font-size: 12px;
+    color: var(--cyan); background: rgba(0,240,255,0.03);
+    transition: all 0.3s;
+  }
+  .works-grid .work-item:hover {
+    border-color: var(--cyan);
+    box-shadow: 0 0 15px rgba(0,240,255,0.2);
+    background: rgba(0,240,255,0.06);
+  }
+
+  /* 数字时钟覆盖层 */
+  #digital-clock {
+    position: fixed; top: 30px; right: 40px; z-index: 10;
+    font-family: 'Courier New', monospace;
+    color: var(--cyan); text-shadow: 0 0 15px var(--cyan);
+    pointer-events: none;
+  }
+  #digital-clock .time { font-size: 28px; letter-spacing: 4px; }
+  #digital-clock .date { font-size: 12px; text-align: right; opacity: 0.7; letter-spacing: 2px; }
+
+  /* 响应式 */
+  @media (max-width: 600px) {
+    #resume-modal .modal-card { padding: 24px 18px; }
+    #resume-modal .modal-card h2 { font-size: 22px; }
+    #digital-clock { top: 16px; right: 16px; }
+    #digital-clock .time { font-size: 20px; }
+    .hint { bottom: 20px; font-size: 11px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="loading">
+  <div class="glitch-text">难 言 明</div>
+  <div class="loader-bar"></div>
+</div>
+
+<div class="scanlines"></div>
+<div class="vignette"></div>
+
+<div class="hint">🖱 拖拽旋转 &nbsp;|&nbsp; 滚轮缩放 &nbsp;|&nbsp; 点击墙上海报查看简历</div>
+
+<div id="digital-clock">
+  <div class="time" id="digi-time">00:00:00</div>
+  <div class="date" id="digi-date">2026-05-17</div>
+</div>
+
+<!-- 简历弹窗 -->
+<div id="resume-modal">
+  <div class="backdrop"></div>
+  <div class="modal-card">
+    <button class="close-btn" id="close-modal">✕</button>
+    <h2>邓剑烽</h2>
+    <div class="subtitle">艺名：难言明 &nbsp;|&nbsp; 软件工程 · 后端开发</div>
+
+    <div style="font-size:14px;line-height:1.8;margin:8px 0;">
+      人生不如意十之八九，岂能尽求我意，但求无愧我心
+    </div>
+
+    <div class="section-title">▸ 个人简介</div>
+    <p style="font-size:13px;line-height:1.8;color:#b0b8c8;">
+      重庆移通学院软件工程专业在读学生。在校期间深耕计算机技术领域，系统学习软件开发相关专业知识，对后端开发、程序设计、软件项目实践抱有浓厚兴趣，始终以严谨务实的态度钻研技术，致力于成长为一名可靠、专业的技术型人才。
+    </p>
+
+    <div class="section-title">▸ 能力标签</div>
+    <div class="tags">
+      <span class="tag">Java开发</span><span class="tag">Web前端开发</span>
+      <span class="tag">数据库应用</span><span class="tag">软件项目设计</span>
+      <span class="tag">Python编程</span><span class="tag">代码调试与优化</span>
+      <span class="tag">软件工程规范</span><span class="tag">团队协作开发</span>
+    </div>
+
+    <div class="section-title">▸ 项目经历</div>
+    <div class="project-card">
+      <h4>▎校园教务管理系统简易开发项目</h4>
+      <p>作为项目核心开发成员，参与设计并完成简易校园教务管理系统的后端逻辑搭建，熟练运用Java与MySQL完成数据交互，实现信息录入、查询、修改等基础功能，锻炼了需求分析、代码编写与问题排查的综合技术能力。</p>
+    </div>
+    <div class="project-card">
+      <h4>▎个人网页设计与前端实训项目</h4>
+      <p>独立完成多套静态网页设计与制作，熟练掌握HTML、CSS基础网页开发技术，能够独立完成页面布局、样式美化与内容排版，具备基础的前端视觉呈现与网页交互设计能力。</p>
+    </div>
+
+    <div class="section-title">▸ 作品展示</div>
+    <div class="works-grid">
+      <div class="work-item">🌐 网页设计实训作品<br><small>多版静态页面设计</small></div>
+      <div class="work-item">🤖 AI视觉创作作品<br><small>科技风格AI图像</small></div>
+      <div class="work-item">🎨 技术海报设计<br><small>编程学习主题海报</small></div>
+      <div class="work-item">📸 课程实训素材<br><small>项目功能演示截图</small></div>
+    </div>
+
+    <div class="section-title">▸ 联系方式</div>
+    <div class="contact-info">
+      <span>📧 2438783562@qq.com</span>
+      <span>🏫 重庆移通学院</span>
+      <span>📚 软件工程</span>
+    </div>
+
+    <div class="motto">以代码筑梦，以技术立身</div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ==================== DOM元素 ====================
+const loadingEl = document.getElementById('loading');
+const modal = document.getElementById('resume-modal');
+const closeBtn = document.getElementById('close-modal');
+const digiTime = document.getElementById('digi-time');
+const digiDate = document.getElementById('digi-date');
+const hintEl = document.querySelector('.hint');
+
+// ==================== 场景初始化 ====================
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x08081a, 0.00005);
+scene.background = new THREE.Color(0x020210);
+
+const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 2.4, 2.8);
+camera.lookAt(0, 2.2, -4);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+document.body.appendChild(renderer.domElement);
+
+// ==================== OrbitControls ====================
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 2.2, -2);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 1.5;
+controls.maxDistance = 5;
+controls.maxPolarAngle = Math.PI * 0.7;
+controls.minPolarAngle = 0.2;
+controls.maxAzimuth = Math.PI * 0.7;
+controls.minAzimuth = -Math.PI * 0.7;
+controls.update();
+
+// ==================== 光照 ====================
+const ambientLight = new THREE.AmbientLight(0x1a1a3a, 0.6);
+scene.add(ambientLight);
+
+// 窗外透进来的地球光
+const earthLight = new THREE.PointLight(0x4488cc, 40, 30, 1);
+earthLight.position.set(0, 2.5, -10);
+earthLight.castShadow = true;
+earthLight.shadow.mapSize.set(512, 512);
+earthLight.shadow.camera.near = 0.5;
+earthLight.shadow.camera.far = 50;
+scene.add(earthLight);
+
+// 房间主灯 - 暗紫
+const roomLight = new THREE.PointLight(0x9966cc, 8, 12, 1.5);
+roomLight.position.set(0, 4.5, 0);
+roomLight.castShadow = true;
+roomLight.shadow.mapSize.set(256, 256);
+scene.add(roomLight);
+
+// 电脑屏幕光
+const screenLight = new THREE.PointLight(0x00ddff, 20, 8, 2);
+screenLight.position.set(3.2, 1.8, 0.5);
+scene.add(screenLight);
+
+// 床底氛围灯
+const bedGlow = new THREE.PointLight(0xd400ff, 8, 5, 2);
+bedGlow.position.set(-3, 0.15, -1);
+scene.add(bedGlow);
+
+// 钟表背光
+const clockGlow = new THREE.PointLight(0xffb800, 3, 3, 2);
+clockGlow.position.set(-4.8, 3.8, -2);
+scene.add(clockGlow);
+
+// 植物灯
+const plantLight1 = new THREE.PointLight(0x00ff88, 4, 3, 2);
+plantLight1.position.set(-3.5, 0.8, -3.2);
+scene.add(plantLight1);
+
+const plantLight2 = new THREE.PointLight(0x00ff88, 3, 2.5, 2);
+plantLight2.position.set(4, 0.8, 2.8);
+scene.add(plantLight2);
+
+// ==================== 星空背景 ====================
+const starsGeo = new THREE.BufferGeometry();
+const starsCount = 1500;
+const starsPositions = new Float32Array(starsCount * 3);
+const starsSizes = new Float32Array(starsCount);
+for (let i = 0; i < starsCount; i++) {
+  const theta = Math.random() * Math.PI * 2;
+  const phi = Math.acos(2 * Math.random() - 1);
+  const r = 40 + Math.random() * 60;
+  starsPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+  starsPositions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+  starsPositions[i * 3 + 2] = r * Math.cos(phi);
+  starsSizes[i] = Math.random() * 2 + 0.5;
+}
+starsGeo.setAttribute('position', new THREE.BufferAttribute(starsPositions, 3));
+starsGeo.setAttribute('size', new THREE.BufferAttribute(starsSizes, 1));
+const starsMat = new THREE.PointsMaterial({
+  color: 0xffffff,
+  size: 0.08,
+  transparent: true,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+const stars = new THREE.Points(starsGeo, starsMat);
+scene.add(stars);
+
+// 星云粒子环
+const nebulaGeo = new THREE.BufferGeometry();
+const nebulaCount = 400;
+const nebulaPos = new Float32Array(nebulaCount * 3);
+for (let i = 0; i < nebulaCount; i++) {
+  const angle = Math.random() * Math.PI * 2;
+  const r = 25 + Math.random() * 35;
+  const y = (Math.random() - 0.5) * 8;
+  nebulaPos[i * 3] = Math.cos(angle) * r;
+  nebulaPos[i * 3 + 1] = y;
+  nebulaPos[i * 3 + 2] = Math.sin(angle) * r;
+}
+nebulaGeo.setAttribute('position', new THREE.BufferAttribute(nebulaPos, 3));
+const nebulaMat = new THREE.PointsMaterial({
+  color: 0x8844cc,
+  size: 0.25,
+  transparent: true,
+  opacity: 0.5,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+const nebula = new THREE.Points(nebulaGeo, nebulaMat);
+scene.add(nebula);
+
+// ==================== 材质工厂 ====================
+function wallMaterial(color) {
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.6,
+    metalness: 0.2,
+  });
+}
+
+function neonMaterial(color, intensity = 1) {
+  return new THREE.MeshStandardMaterial({
+    color,
+    emissive: color,
+    emissiveIntensity: intensity,
+    roughness: 0.2,
+    metalness: 0.1,
+  });
+}
+
+function metalMaterial(color) {
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.35,
+    metalness: 0.9,
+  });
+}
+
+// ==================== 房间结构 ====================
+const roomGroup = new THREE.Group();
+scene.add(roomGroup);
+
+// 地板 (带网格线纹理)
+const floorCanvas = document.createElement('canvas');
+floorCanvas.width = 512; floorCanvas.height = 512;
+const fctx = floorCanvas.getContext('2d');
+fctx.fillStyle = '#0a0a14';
+fctx.fillRect(0, 0, 512, 512);
+fctx.strokeStyle = 'rgba(100,60,180,0.15)';
+fctx.lineWidth = 1;
+for (let i = 0; i <= 512; i += 32) {
+  fctx.beginPath(); fctx.moveTo(i, 0); fctx.lineTo(i, 512); fctx.stroke();
+  fctx.beginPath(); fctx.moveTo(0, i); fctx.lineTo(512, i); fctx.stroke();
+}
+// 加粗主网格线
+fctx.strokeStyle = 'rgba(120,80,200,0.3)';
+fctx.lineWidth = 2;
+for (let i = 0; i <= 512; i += 128) {
+  fctx.beginPath(); fctx.moveTo(i, 0); fctx.lineTo(i, 512); fctx.stroke();
+  fctx.beginPath(); fctx.moveTo(0, i); fctx.lineTo(512, i); fctx.stroke();
+}
+const floorTex = new THREE.CanvasTexture(floorCanvas);
+floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
+floorTex.repeat.set(2, 2);
+
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(10, 8),
+  new THREE.MeshStandardMaterial({
+    map: floorTex,
+    roughness: 0.4,
+    metalness: 0.6,
+    color: 0x888899,
+  })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.set(0, 0, 0);
+floor.receiveShadow = true;
+roomGroup.add(floor);
+
+// 天花板
+const ceilingCanvas = document.createElement('canvas');
+ceilingCanvas.width = 256; ceilingCanvas.height = 256;
+const cctx = ceilingCanvas.getContext('2d');
+cctx.fillStyle = '#0d0d1a';
+cctx.fillRect(0, 0, 256, 256);
+// 发光线条
+cctx.strokeStyle = 'rgba(120,60,200,0.1)';
+cctx.lineWidth = 0.5;
+for (let i = 0; i <= 256; i += 16) {
+  cctx.beginPath(); cctx.moveTo(i, 0); cctx.lineTo(i, 256); cctx.stroke();
+}
+const ceilTex = new THREE.CanvasTexture(ceilingCanvas);
+ceilTex.wrapS = ceilTex.wrapT = THREE.RepeatWrapping;
+ceilTex.repeat.set(4, 3);
+
+const ceiling = new THREE.Mesh(
+  new THREE.PlaneGeometry(10, 8),
+  new THREE.MeshStandardMaterial({
+    map: ceilTex,
+    roughness: 0.7,
+    metalness: 0.3,
+    color: 0x1a1a2e,
+    emissive: 0x0a0a20,
+    emissiveIntensity: 0.5,
+  })
+);
+ceiling.rotation.x = Math.PI / 2;
+ceiling.position.set(0, 5, 0);
+roomGroup.add(ceiling);
+
+// 左墙
+const leftWall = new THREE.Mesh(
+  new THREE.PlaneGeometry(8, 5),
+  wallMaterial(0x111122)
+);
+leftWall.position.set(-5, 2.5, 0);
+leftWall.rotation.y = Math.PI / 2;
+leftWall.receiveShadow = true;
+roomGroup.add(leftWall);
+
+// 左墙发光装饰线
+for (let i = 0; i < 3; i++) {
+  const strip = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.05, 3.5),
+    neonMaterial(0x7b2fff, 0.6)
+  );
+  strip.position.set(-4.98, 2.5, -2 + i * 2);
+  strip.rotation.y = Math.PI / 2;
+  roomGroup.add(strip);
+}
+
+// 右墙
+const rightWall = new THREE.Mesh(
+  new THREE.PlaneGeometry(8, 5),
+  wallMaterial(0x111122)
+);
+rightWall.position.set(5, 2.5, 0);
+rightWall.rotation.y = -Math.PI / 2;
+rightWall.receiveShadow = true;
+roomGroup.add(rightWall);
+
+// 右墙装饰线
+for (let i = 0; i < 3; i++) {
+  const strip = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.05, 3.5),
+    neonMaterial(0x00f0ff, 0.6)
+  );
+  strip.position.set(4.98, 2.5, -2 + i * 2);
+  strip.rotation.y = -Math.PI / 2;
+  roomGroup.add(strip);
+}
+
+// 后墙(带窗户的那面) - 分成几块
+const backWallTop = new THREE.Mesh(
+  new THREE.PlaneGeometry(10, 1),
+  wallMaterial(0x111122)
+);
+backWallTop.position.set(0, 4.5, -4);
+roomGroup.add(backWallTop);
+
+const backWallLeft = new THREE.Mesh(
+  new THREE.PlaneGeometry(2.5, 4),
+  wallMaterial(0x111122)
+);
+backWallLeft.position.set(-3.75, 2, -4);
+roomGroup.add(backWallLeft);
+
+const backWallRight = new THREE.Mesh(
+  new THREE.PlaneGeometry(2.5, 4),
+  wallMaterial(0x111122)
+);
+backWallRight.position.set(3.75, 2, -4);
+roomGroup.add(backWallRight);
+
+const backWallBottom = new THREE.Mesh(
+  new THREE.PlaneGeometry(10, 0.5),
+  wallMaterial(0x111122)
+);
+backWallBottom.position.set(0, 0.25, -4);
+roomGroup.add(backWallBottom);
+
+// 窗户边框发光
+function createWindowTrim(x, y, z, w, h, rotY = 0) {
+  const group = new THREE.Group();
+  const thickness = 0.06;
+  const mat = neonMaterial(0x00f0ff, 1.2);
+  // 上下左右四条边
+  const top = new THREE.Mesh(new THREE.BoxGeometry(w, thickness, thickness), mat);
+  top.position.set(0, h / 2, 0);
+  const bottom = new THREE.Mesh(new THREE.BoxGeometry(w, thickness, thickness), mat);
+  bottom.position.set(0, -h / 2, 0);
+  const left = new THREE.Mesh(new THREE.BoxGeometry(thickness, h, thickness), mat);
+  left.position.set(-w / 2, 0, 0);
+  const right = new THREE.Mesh(new THREE.BoxGeometry(thickness, h, thickness), mat);
+  right.position.set(w / 2, 0, 0);
+  group.add(top, bottom, left, right);
+  group.position.set(x, y, z);
+  group.rotation.y = rotY;
+  return group;
+}
+
+const windowTrim = createWindowTrim(0, 2.25, -3.97, 5, 3.5);
+roomGroup.add(windowTrim);
+
+// 窗户玻璃
+const glass = new THREE.Mesh(
+  new THREE.PlaneGeometry(4.9, 3.4),
+  new THREE.MeshPhysicalMaterial({
+    color: 0x88ccff,
+    roughness: 0.05,
+    metalness: 0,
+    transparent: true,
+    opacity: 0.15,
+    envMapIntensity: 0.2,
+  })
+);
+glass.position.set(0, 2.25, -3.96);
+roomGroup.add(glass);
+
+// 窗户十字格
+const hMullion = new THREE.Mesh(
+  new THREE.BoxGeometry(4.9, 0.03, 0.03),
+  neonMaterial(0x00f0ff, 0.5)
+);
+hMullion.position.set(0, 2.25, -3.95);
+roomGroup.add(hMullion);
+const vMullion = new THREE.Mesh(
+  new THREE.BoxGeometry(0.03, 3.4, 0.03),
+  neonMaterial(0x00f0ff, 0.5)
+);
+vMullion.position.set(0, 2.25, -3.95);
+roomGroup.add(vMullion);
+
+// ==================== 地球 ====================
+const earthGroup = new THREE.Group();
+earthGroup.position.set(0, 2.5, -11);
+scene.add(earthGroup);
+
+// 程序化地球纹理
+const earthCanvas = document.createElement('canvas');
+earthCanvas.width = 512; earthCanvas.height = 256;
+const ectx = earthCanvas.getContext('2d');
+// 海洋
+ectx.fillStyle = '#1a4a7a';
+ectx.fillRect(0, 0, 512, 256);
+// 简化大陆
+ectx.fillStyle = '#2d7d2d';
+const continents = [
+  { x: 40, y: 60, rx: 80, ry: 70 },   // 非洲
+  { x: 120, y: 50, rx: 100, ry: 80 },  // 欧亚
+  { x: 340, y: 70, rx: 40, ry: 50 },   // 北美
+  { x: 350, y: 140, rx: 25, ry: 30 },  // 南美
+  { x: 250, y: 160, rx: 50, ry: 30 },  // 澳大利亚
+  { x: 200, y: 50, rx: 60, ry: 40 },   // 东亚
+];
+continents.forEach(c => {
+  ectx.beginPath();
+  ectx.ellipse(c.x, c.y, c.rx, c.ry, Math.random() * 0.4, 0, Math.PI * 2);
+  ectx.fill();
+});
+// 冰盖
+ectx.fillStyle = '#e8f0ff';
+ectx.fillRect(0, 0, 512, 15);
+ectx.fillRect(0, 240, 512, 16);
+// 云层
+ectx.fillStyle = 'rgba(255,255,255,0.25)';
+for (let i = 0; i < 60; i++) {
+  const cx = Math.random() * 512;
+  const cy = 20 + Math.random() * 216;
+  ectx.beginPath();
+  ectx.ellipse(cx, cy, Math.random() * 30 + 10, Math.random() * 8 + 3, Math.random() * Math.PI, 0, Math.PI * 2);
+  ectx.fill();
+}
+const earthTex = new THREE.CanvasTexture(earthCanvas);
+earthTex.colorSpace = THREE.SRGBColorSpace;
+
+const earthGeo = new THREE.SphereGeometry(3.2, 64, 48);
+const earthMat = new THREE.MeshStandardMaterial({
+  map: earthTex,
+  roughness: 0.6,
+  metalness: 0.1,
+});
+const earth = new THREE.Mesh(earthGeo, earthMat);
+earthGroup.add(earth);
+
+// 大气光晕
+const atmoGeo = new THREE.SphereGeometry(3.35, 64, 48);
+const atmoMat = new THREE.MeshStandardMaterial({
+  color: 0x4488ff,
+  roughness: 1,
+  metalness: 0,
+  transparent: true,
+  opacity: 0.12,
+  emissive: 0x4488ff,
+  emissiveIntensity: 0.4,
+  depthWrite: false,
+});
+const atmosphere = new THREE.Mesh(atmoGeo, atmoMat);
+earthGroup.add(atmosphere);
+
+// 地球轨道环
+const orbitRingGeo = new THREE.TorusGeometry(4.5, 0.02, 16, 128);
+const orbitRingMat = new THREE.MeshStandardMaterial({
+  color: 0x00f0ff,
+  emissive: 0x00f0ff,
+  emissiveIntensity: 0.8,
+  roughness: 0.3,
+  metalness: 0.5,
+  transparent: true,
+  opacity: 0.5,
+});
+const orbitRing = new THREE.Mesh(orbitRingGeo, orbitRingMat);
+orbitRing.rotation.x = Math.PI / 3;
+orbitRing.rotation.y = Math.PI / 6;
+earthGroup.add(orbitRing);
+
+// ==================== 床 ====================
+const bedGroup = new THREE.Group();
+bedGroup.position.set(-3, 0, -1.5);
+roomGroup.add(bedGroup);
+
+// 床架
+const bedFrame = new THREE.Mesh(
+  new THREE.BoxGeometry(2.8, 0.3, 3.2),
+  metalMaterial(0x2a2a3a)
+);
+bedFrame.position.y = 0.25;
+bedFrame.castShadow = true;
+bedFrame.receiveShadow = true;
+bedGroup.add(bedFrame);
+
+// 床架发光底边
+const bedGlowStrip = new THREE.Mesh(
+  new THREE.BoxGeometry(2.85, 0.04, 3.25),
+  neonMaterial(0xd400ff, 1.5)
+);
+bedGlowStrip.position.y = 0.1;
+bedGroup.add(bedGlowStrip);
+
+// 床垫
+const mattress = new THREE.Mesh(
+  new THREE.BoxGeometry(2.6, 0.3, 3),
+  new THREE.MeshStandardMaterial({
+    color: 0x1a1a2e,
+    roughness: 0.9,
+    metalness: 0.05,
+  })
+);
+mattress.position.y = 0.55;
+mattress.castShadow = true;
+mattress.receiveShadow = true;
+bedGroup.add(mattress);
+
+// 床头板
+const headboard = new THREE.Mesh(
+  new THREE.BoxGeometry(2.8, 0.8, 0.15),
+  metalMaterial(0x2a2a3a)
+);
+headboard.position.set(0, 1, -1.52);
+headboard.castShadow = true;
+bedGroup.add(headboard);
+
+// 床头板发光装饰
+const headGlow = new THREE.Mesh(
+  new THREE.BoxGeometry(2.4, 0.04, 0.02),
+  neonMaterial(0x00f0ff, 1.5)
+);
+headGlow.position.set(0, 1.3, -1.44);
+bedGroup.add(headGlow);
+
+// 枕头
+for (let px = -0.6; px <= 0.6; px += 1.2) {
+  const pillow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.9, 0.12, 0.8),
+    new THREE.MeshStandardMaterial({
+      color: 0x222244,
+      roughness: 0.7,
+      metalness: 0.1,
+    })
+  );
+  pillow.position.set(px, 0.75, -1.1);
+  pillow.rotation.x = -0.1;
+  pillow.castShadow = true;
+  bedGroup.add(pillow);
+}
+
+// 被子折角装饰光
+const blanketTrim = new THREE.Mesh(
+  new THREE.BoxGeometry(2.5, 0.02, 0.02),
+  neonMaterial(0xd400ff, 0.8)
+);
+blanketTrim.position.set(0, 0.72, 1.3);
+bedGroup.add(blanketTrim);
+
+// ==================== 书桌 + 超级电脑 ====================
+const deskGroup = new THREE.Group();
+deskGroup.position.set(3.2, 0, 1.2);
+roomGroup.add(deskGroup);
+
+// 桌面
+const deskTop = new THREE.Mesh(
+  new THREE.BoxGeometry(2.2, 0.08, 1.2),
+  metalMaterial(0x1a1a28)
+);
+deskTop.position.y = 0.85;
+deskTop.castShadow = true;
+deskTop.receiveShadow = true;
+deskGroup.add(deskTop);
+
+// 桌面发光边
+const deskEdgeGlow = new THREE.Mesh(
+  new THREE.BoxGeometry(2.25, 0.02, 1.25),
+  neonMaterial(0x00f0ff, 0.8)
+);
+deskEdgeGlow.position.y = 0.81;
+deskGroup.add(deskEdgeGlow);
+
+// 桌腿
+for (let lx = -0.9; lx <= 0.9; lx += 1.8) {
+  for (let lz = -0.45; lz <= 0.45; lz += 0.9) {
+    const leg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04, 0.05, 0.83, 8),
+      metalMaterial(0x3a3a4a)
+    );
+    leg.position.set(lx, 0.42, lz);
+    leg.castShadow = true;
+    deskGroup.add(leg);
+  }
+}
+
+// ---- 超级电脑屏幕(大曲面屏) ----
+const screenGroup = new THREE.Group();
+screenGroup.position.set(0, 1.55, -0.35);
+deskGroup.add(screenGroup);
+
+// 屏幕边框
+const screenFrame = new THREE.Mesh(
+  new THREE.BoxGeometry(2.0, 0.05, 0.06),
+  metalMaterial(0x3a3a4a)
+);
+screenFrame.position.y = 0.55;
+screenGroup.add(screenFrame);
+const screenFrameB = new THREE.Mesh(
+  new THREE.BoxGeometry(2.0, 0.05, 0.06),
+  metalMaterial(0x3a3a4a)
+);
+screenFrameB.position.y = -0.55;
+screenGroup.add(screenFrameB);
+const screenFrameL = new THREE.Mesh(
+  new THREE.BoxGeometry(0.05, 1.1, 0.06),
+  metalMaterial(0x3a3a4a)
+);
+screenFrameL.position.x = -1;
+screenGroup.add(screenFrameL);
+const screenFrameR = new THREE.Mesh(
+  new THREE.BoxGeometry(0.05, 1.1, 0.06),
+  metalMaterial(0x3a3a4a)
+);
+screenFrameR.position.x = 1;
+screenGroup.add(screenFrameR);
+
+// 屏幕显示面 - 动画纹理
+const screenCanvas = document.createElement('canvas');
+screenCanvas.width = 512; screenCanvas.height = 300;
+const sctx = screenCanvas.getContext('2d');
+const screenTex = new THREE.CanvasTexture(screenCanvas);
+screenTex.colorSpace = THREE.SRGBColorSpace;
+
+const screenDisplay = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.92, 1.02),
+  new THREE.MeshStandardMaterial({
+    map: screenTex,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.8,
+    emissiveMap: screenTex,
+    roughness: 0.1,
+    metalness: 0.1,
+  })
+);
+screenDisplay.position.z = 0.04;
+screenGroup.add(screenDisplay);
+
+// 屏幕发光边框
+const screenGlowFrame = createWindowTrim(0, 0, 0.05, 2.0, 1.1);
+screenGroup.add(screenGlowFrame);
+
+// 电脑底座
+const pcBase = new THREE.Mesh(
+  new THREE.BoxGeometry(0.3, 0.25, 0.25),
+  metalMaterial(0x2a2a3a)
+);
+pcBase.position.set(0, 1.55, -0.1);
+pcBase.castShadow = true;
+screenGroup.add(pcBase);
+
+// 底座发光点
+const baseDot = new THREE.Mesh(
+  new THREE.SphereGeometry(0.03, 8, 8),
+  neonMaterial(0x00f0ff, 2)
+);
+baseDot.position.set(0, 1.65, -0.23);
+screenGroup.add(baseDot);
+
+// 键盘
+const keyboard = new THREE.Mesh(
+  new THREE.BoxGeometry(0.8, 0.02, 0.28),
+  new THREE.MeshStandardMaterial({
+    color: 0x1a1a2e,
+    roughness: 0.5,
+    metalness: 0.5,
+  })
+);
+keyboard.position.set(0.1, 0.9, 0.35);
+keyboard.rotation.x = -0.1;
+deskGroup.add(keyboard);
+
+// 键盘发光边
+const kbGlow = new THREE.Mesh(
+  new THREE.BoxGeometry(0.84, 0.008, 0.32),
+  neonMaterial(0x00f0ff, 0.5)
+);
+kbGlow.position.set(0.1, 0.89, 0.35);
+kbGlow.rotation.x = -0.1;
+deskGroup.add(kbGlow);
+
+// ==================== 时钟(左墙) ====================
+const clockGroup = new THREE.Group();
+clockGroup.position.set(-4.96, 3.8, -2);
+clockGroup.rotation.y = Math.PI / 2;
+roomGroup.add(clockGroup);
+
+// 时钟外框
+const clockRing = new THREE.Mesh(
+  new THREE.TorusGeometry(0.38, 0.04, 16, 48),
+  neonMaterial(0xffb800, 1.2)
+);
+clockGroup.add(clockRing);
+
+// 时钟面
+const clockFace = new THREE.Mesh(
+  new THREE.CircleGeometry(0.34, 48),
+  new THREE.MeshStandardMaterial({
+    color: 0x0a0a1a,
+    roughness: 0.3,
+    metalness: 0.3,
+    emissive: 0x0a0a1a,
+    emissiveIntensity: 0.5,
+  })
+);
+clockFace.position.z = -0.01;
+clockGroup.add(clockFace);
+
+// 刻度
+for (let i = 0; i < 12; i++) {
+  const angle = (i / 12) * Math.PI * 2;
+  const tick = new THREE.Mesh(
+    new THREE.BoxGeometry(0.02, 0.06, 0.02),
+    neonMaterial(0xffb800, 0.8)
+  );
+  tick.position.set(Math.cos(angle) * 0.28, Math.sin(angle) * 0.28, 0.01);
+  tick.rotation.z = angle;
+  clockGroup.add(tick);
+}
+
+// 指针容器
+const clockHands = new THREE.Group();
+clockGroup.add(clockHands);
+
+// 时针
+const hourHand = new THREE.Mesh(
+  new THREE.BoxGeometry(0.025, 0.14, 0.02),
+  neonMaterial(0xffffff, 0.9)
+);
+hourHand.geometry.translate(0, 0.07, 0);
+hourHand.position.z = 0.02;
+clockHands.add(hourHand);
+
+// 分针
+const minuteHand = new THREE.Mesh(
+  new THREE.BoxGeometry(0.018, 0.2, 0.02),
+  neonMaterial(0x00f0ff, 1)
+);
+minuteHand.geometry.translate(0, 0.1, 0);
+minuteHand.position.z = 0.03;
+clockHands.add(minuteHand);
+
+// 秒针
+const secondHand = new THREE.Mesh(
+  new THREE.BoxGeometry(0.008, 0.24, 0.02),
+  neonMaterial(0xff3366, 1.5)
+);
+secondHand.geometry.translate(0, 0.12, 0);
+secondHand.position.z = 0.04;
+clockHands.add(secondHand);
+
+// 中心点
+const centerDot = new THREE.Mesh(
+  new THREE.SphereGeometry(0.03, 16, 16),
+  neonMaterial(0xffffff, 2)
+);
+centerDot.position.z = 0.05;
+clockGroup.add(centerDot);
+
+// ==================== 简历海报(右墙) ====================
+const posterGroup = new THREE.Group();
+posterGroup.position.set(4.96, 2.5, -1);
+posterGroup.rotation.y = -Math.PI / 2;
+posterGroup.userData = { clickable: true, type: 'poster' };
+roomGroup.add(posterGroup);
+
+// 海报背景
+const posterCanvas = document.createElement('canvas');
+posterCanvas.width = 512; posterCanvas.height = 700;
+const pctx = posterCanvas.getContext('2d');
+// 深色背景
+pctx.fillStyle = '#0a0a18';
+pctx.fillRect(0, 0, 512, 700);
+// 装饰边框
+pctx.strokeStyle = '#00f0ff';
+pctx.lineWidth = 4;
+pctx.strokeRect(10, 10, 492, 680);
+pctx.strokeStyle = '#d400ff';
+pctx.lineWidth = 1;
+pctx.strokeRect(20, 20, 472, 660);
+// 顶部装饰线
+pctx.fillStyle = '#00f0ff';
+pctx.fillRect(30, 30, 452, 3);
+pctx.fillStyle = '#d400ff';
+pctx.fillRect(30, 36, 452, 1);
+// 标题
+pctx.fillStyle = '#00f0ff';
+pctx.font = 'bold 42px "Microsoft YaHei", "PingFang SC", sans-serif';
+pctx.textAlign = 'center';
+pctx.fillText('简 历', 256, 100);
+// 副标题
+pctx.fillStyle = '#d400ff';
+pctx.font = '20px "Microsoft YaHei", "PingFang SC", sans-serif';
+pctx.fillText('RESUME', 256, 135);
+// 姓名
+pctx.fillStyle = '#ffffff';
+pctx.font = 'bold 32px "Microsoft YaHei", "PingFang SC", sans-serif';
+pctx.fillText('邓剑烽', 256, 190);
+pctx.fillStyle = '#b0b8c8';
+pctx.font = '18px "Microsoft YaHei", "PingFang SC", sans-serif';
+pctx.fillText('难言明 · 软件工程', 256, 220);
+// 分隔线
+pctx.strokeStyle = 'rgba(255,255,255,0.2)';
+pctx.lineWidth = 1;
+pctx.beginPath(); pctx.moveTo(60, 245); pctx.lineTo(452, 245); pctx.stroke();
+// 内容
+pctx.fillStyle = '#d0d8e8';
+pctx.font = '16px "Microsoft YaHei", "PingFang SC", sans-serif';
+pctx.textAlign = 'left';
+const lines = [
+  ['重庆移通学院', 280],
+  ['软件工程专业', 312],
+  ['', 340],
+  ['Java · Python · Web', 380],
+  ['数据库 · 项目设计', 412],
+  ['', 444],
+  ['校园教务管理系统', 484],
+  ['个人网页设计实训', 516],
+  ['', 548],
+  ['2438783562@qq.com', 588],
+];
+lines.forEach(([text, y]) => {
+  pctx.fillText(text, 60, y);
+});
+// 底部装饰
+pctx.fillStyle = '#d400ff';
+pctx.fillRect(30, 640, 452, 1);
+pctx.fillStyle = '#00f0ff';
+pctx.fillRect(30, 644, 452, 3);
+// 底部图标 - 点击提示
+pctx.fillStyle = '#00f0ff';
+pctx.font = '14px "Microsoft YaHei", "PingFang SC", sans-serif';
+pctx.textAlign = 'center';
+pctx.fillText('🖱 点击查看详情', 256, 628);
+
+const posterTex = new THREE.CanvasTexture(posterCanvas);
+posterTex.colorSpace = THREE.SRGBColorSpace;
+
+const posterBoard = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.2, 1.65),
+  new THREE.MeshStandardMaterial({
+    map: posterTex,
+    roughness: 0.5,
+    metalness: 0.1,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.15,
+    emissiveMap: posterTex,
+  })
+);
+posterBoard.position.z = 0.02;
+posterBoard.name = 'poster';
+posterGroup.add(posterBoard);
+
+// 海报发光边框
+const posterGlowFrame = new THREE.Mesh(
+  new THREE.BoxGeometry(1.35, 0.04, 0.04),
+  neonMaterial(0x00f0ff, 2)
+);
+posterGlowFrame.position.y = 0.84;
+posterGroup.add(posterGlowFrame);
+const posterGlowFrameB = new THREE.Mesh(
+  new THREE.BoxGeometry(1.35, 0.04, 0.04),
+  neonMaterial(0x00f0ff, 2)
+);
+posterGlowFrameB.position.y = -0.84;
+posterGroup.add(posterGlowFrameB);
+const posterGlowFrameL = new THREE.Mesh(
+  new THREE.BoxGeometry(0.04, 1.7, 0.04),
+  neonMaterial(0x00f0ff, 2)
+);
+posterGlowFrameL.position.x = -0.69;
+posterGroup.add(posterGlowFrameL);
+const posterGlowFrameR = new THREE.Mesh(
+  new THREE.BoxGeometry(0.04, 1.7, 0.04),
+  neonMaterial(0x00f0ff, 2)
+);
+posterGlowFrameR.position.x = 0.69;
+posterGroup.add(posterGlowFrameR);
+
+// 海报呼吸光动画引用
+posterGroup.userData.glowElements = [
+  posterGlowFrame, posterGlowFrameB, posterGlowFrameL, posterGlowFrameR
+];
+
+// ==================== 科技植物 ====================
+function createTechPlant(x, y, z, accentColor = 0x00ff88) {
+  const plant = new THREE.Group();
+  plant.position.set(x, y, z);
+
+  // 花盆
+  const pot = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.15, 0.18, 0.4, 16),
+    metalMaterial(0x2a2a3a)
+  );
+  pot.position.y = 0.2;
+  pot.castShadow = true;
+  plant.add(pot);
+
+  // 花盆发光环
+  const potRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.17, 0.015, 8, 24),
+    neonMaterial(accentColor, 1)
+  );
+  potRing.position.y = 0.4;
+  plant.add(potRing);
+
+  // 发光球体(科技植物本体)
+  const glowColors = [accentColor, 0x00f0ff, 0xd400ff];
+  for (let i = 0; i < 6; i++) {
+    const ball = new THREE.Mesh(
+      new THREE.SphereGeometry(0.06 + Math.random() * 0.08, 8, 8),
+      neonMaterial(glowColors[Math.floor(Math.random() * 3)], 0.8 + Math.random() * 0.6)
+    );
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 0.08 + Math.random() * 0.18;
+    ball.position.set(
+      Math.cos(angle) * dist,
+      0.48 + Math.random() * 0.5,
+      Math.sin(angle) * dist
+    );
+    plant.add(ball);
+  }
+
+  // 发光线茎
+  for (let i = 0; i < 4; i++) {
+    const stem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.008, 0.01, 0.3 + Math.random() * 0.3, 8),
+      neonMaterial(accentColor, 0.4)
+    );
+    const angle = (i / 4) * Math.PI * 2;
+    const dist = 0.06;
+    stem.position.set(
+      Math.cos(angle) * dist,
+      0.45,
+      Math.sin(angle) * dist
+    );
+    stem.rotation.x = (Math.random() - 0.5) * 0.4;
+    stem.rotation.z = (Math.random() - 0.5) * 0.4;
+    plant.add(stem);
+  }
+
+  return plant;
+}
+
+const plant1 = createTechPlant(-3.6, 0, -3.2, 0x00ff88);
+roomGroup.add(plant1);
+
+const plant2 = createTechPlant(4.2, 0, 2.8, 0x00ddff);
+roomGroup.add(plant2);
+
+const plant3 = createTechPlant(3.8, 0, -3, 0xd400ff);
+roomGroup.add(plant3);
+
+// ==================== 其他科技感家具 ====================
+// 悬浮发光架子
+function createFloatingShelf(x, y, z, rotY) {
+  const shelf = new THREE.Group();
+  shelf.position.set(x, y, z);
+  shelf.rotation.y = rotY;
+
+  const board = new THREE.Mesh(
+    new THREE.BoxGeometry(1.2, 0.04, 0.3),
+    metalMaterial(0x1a1a2e)
+  );
+  board.position.y = 0;
+  shelf.add(board);
+
+  const edgeGlowTop = new THREE.Mesh(
+    new THREE.BoxGeometry(1.25, 0.008, 0.05),
+    neonMaterial(0x7b2fff, 1)
+  );
+  edgeGlowTop.position.y = 0.02;
+  shelf.add(edgeGlowTop);
+
+  // 小装饰物
+  const deco1 = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.08, 0),
+    neonMaterial(0x00f0ff, 1.2)
+  );
+  deco1.position.set(-0.3, 0.09, 0);
+  shelf.add(deco1);
+
+  const deco2 = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.06, 0),
+    neonMaterial(0xd400ff, 1.2)
+  );
+  deco2.position.set(0.1, 0.08, 0.05);
+  shelf.add(deco2);
+
+  const deco3 = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.05, 0),
+    neonMaterial(0xffb800, 1)
+  );
+  deco3.position.set(0.35, 0.07, -0.03);
+  shelf.add(deco3);
+
+  // 支撑发光柱
+  const bracket = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.015, 0.02, 0.15, 8),
+    neonMaterial(0x7b2fff, 0.8)
+  );
+  bracket.position.set(0, -0.1, 0);
+  shelf.add(bracket);
+
+  return shelf;
+}
+
+const shelf1 = createFloatingShelf(-4.96, 2.0, -3, Math.PI / 2);
+roomGroup.add(shelf1);
+
+const shelf2 = createFloatingShelf(4.96, 1.2, 2, -Math.PI / 2);
+roomGroup.add(shelf2);
+
+// 发光地板装饰(电路板纹路)
+function createFloorLight(x, z, size) {
+  const light = new THREE.Mesh(
+    new THREE.PlaneGeometry(size, size),
+    new THREE.MeshStandardMaterial({
+      color: 0x00f0ff,
+      emissive: 0x00f0ff,
+      emissiveIntensity: 0.3,
+      roughness: 1,
+      metalness: 0,
+      transparent: true,
+      opacity: 0.4,
+      depthWrite: false,
+    })
+  );
+  light.rotation.x = -Math.PI / 2;
+  light.position.set(x, 0.005, z);
+  return light;
+}
+
+const floorLight1 = createFloorLight(-2, -2.5, 0.6);
+roomGroup.add(floorLight1);
+const floorLight2 = createFloorLight(2.5, 2, 0.5);
+roomGroup.add(floorLight2);
+const floorLight3 = createFloorLight(-1.5, 2.8, 0.4);
+roomGroup.add(floorLight3);
+
+// ==================== 悬浮粒子(室内) ====================
+const particlesGeo = new THREE.BufferGeometry();
+const particlesCount = 150;
+const particlesPositions = new Float32Array(particlesCount * 3);
+const particlesColors = new Float32Array(particlesCount * 3);
+for (let i = 0; i < particlesCount; i++) {
+  particlesPositions[i * 3] = (Math.random() - 0.5) * 9;
+  particlesPositions[i * 3 + 1] = Math.random() * 4.8;
+  particlesPositions[i * 3 + 2] = (Math.random() - 0.5) * 7;
+  const colorChoice = Math.random();
+  if (colorChoice < 0.4) {
+    particlesColors[i * 3] = 0; particlesColors[i * 3 + 1] = 0.94; particlesColors[i * 3 + 2] = 1;
+  } else if (colorChoice < 0.7) {
+    particlesColors[i * 3] = 0.83; particlesColors[i * 3 + 1] = 0; particlesColors[i * 3 + 2] = 1;
+  } else {
+    particlesColors[i * 3] = 0.48; particlesColors[i * 3 + 1] = 0.18; particlesColors[i * 3 + 2] = 1;
+  }
+}
+particlesGeo.setAttribute('position', new THREE.BufferAttribute(particlesPositions, 3));
+particlesGeo.setAttribute('color', new THREE.BufferAttribute(particlesColors, 3));
+const particlesMat = new THREE.PointsMaterial({
+  size: 0.03,
+  vertexColors: true,
+  transparent: true,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+const particles = new THREE.Points(particlesGeo, particlesMat);
+roomGroup.add(particles);
+
+// ==================== 射线检测(点击海报) ====================
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+
+function onMouseMove(event) {
+  mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+  raycaster.setFromCamera(mouse, camera);
+  const intersects = raycaster.intersectObjects(posterGroup.children, true);
+  if (intersects.length > 0) {
+    document.body.classList.add('pointer');
+  } else {
+    document.body.classList.remove('pointer');
+  }
+}
+
+function onClick(event) {
+  mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+  raycaster.setFromCamera(mouse, camera);
+  const intersects = raycaster.intersectObjects(posterGroup.children, true);
+  if (intersects.length > 0) {
+    modal.classList.add('active');
+  }
+}
+
+window.addEventListener('mousemove', onMouseMove);
+window.addEventListener('click', onClick);
+
+// 关闭弹窗
+closeBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  modal.classList.remove('active');
+});
+document.querySelector('#resume-modal .backdrop').addEventListener('click', () => {
+  modal.classList.remove('active');
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') modal.classList.remove('active');
+});
+
+// 隐藏初始提示
+setTimeout(() => {
+  hintEl.style.transition = 'opacity 2s';
+  hintEl.style.opacity = '0';
+  setTimeout(() => hintEl.remove(), 2000);
+}, 15000);
+
+// ==================== 动画循环 ====================
+const clock = new THREE.Clock();
+
+function updateDigitalClock() {
+  const now = new Date();
+  const h = String(now.getHours()).padStart(2, '0');
+  const m = String(now.getMinutes()).padStart(2, '0');
+  const s = String(now.getSeconds()).padStart(2, '0');
+  digiTime.textContent = `${h}:${m}:${s}`;
+  const y = now.getFullYear();
+  const mo = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  digiDate.textContent = `${y}-${mo}-${d}`;
+}
+
+function updateAnalogClock() {
+  const now = new Date();
+  const hours = now.getHours() % 12;
+  const minutes = now.getMinutes();
+  const seconds = now.getSeconds();
+  const ms = now.getMilliseconds();
+
+  const secondAngle = -(seconds + ms / 1000) / 60 * Math.PI * 2;
+  const minuteAngle = -(minutes + seconds / 60) / 60 * Math.PI * 2;
+  const hourAngle = -(hours + minutes / 60) / 12 * Math.PI * 2;
+
+  secondHand.rotation.z = secondAngle;
+  minuteHand.rotation.z = minuteAngle;
+  hourHand.rotation.z = hourAngle;
+}
+
+// 屏幕动画
+let screenFrameCount = 0;
+function updateScreenTexture() {
+  screenFrameCount++;
+  sctx.fillStyle = '#05051a';
+  sctx.fillRect(0, 0, 512, 300);
+
+  // 星空
+  for (let i = 0; i < 40; i++) {
+    const sx = (i * 127 + screenFrameCount * 0.05) % 512;
+    const sy = (i * 73) % 300;
+    sctx.fillStyle = `rgba(255,255,255,${0.3 + Math.sin(screenFrameCount * 0.02 + i) * 0.3})`;
+    sctx.beginPath();
+    sctx.arc(sx, sy, 1.2, 0, Math.PI * 2);
+    sctx.fill();
+  }
+
+  // 轨道环
+  sctx.strokeStyle = 'rgba(0,240,255,0.3)';
+  sctx.lineWidth = 1;
+  const cx = 256, cy = 150;
+  for (let r = 30; r < 130; r += 25) {
+    sctx.beginPath();
+    sctx.ellipse(cx, cy, r, r * 0.4, screenFrameCount * 0.003, 0, Math.PI * 2);
+    sctx.stroke();
+  }
+
+  // 中心天体
+  const gradient = sctx.createRadialGradient(cx, cy, 5, cx, cy, 28);
+  gradient.addColorStop(0, '#ffffff');
+  gradient.addColorStop(0.3, '#00f0ff');
+  gradient.addColorStop(0.7, '#0044aa');
+  gradient.addColorStop(1, 'transparent');
+  sctx.fillStyle = gradient;
+  sctx.beginPath();
+  sctx.arc(cx, cy, 28, 0, Math.PI * 2);
+  sctx.fill();
+
+  // 环绕小点
+  const dotAngle = screenFrameCount * 0.015;
+  const dotR = 55;
+  sctx.fillStyle = '#00f0ff';
+  sctx.beginPath();
+  sctx.arc(cx + Math.cos(dotAngle) * dotR, cy + Math.sin(dotAngle) * dotR * 0.4, 3, 0, Math.PI * 2);
+  sctx.fill();
+  sctx.fillStyle = '#d400ff';
+  sctx.beginPath();
+  sctx.arc(cx + Math.cos(dotAngle + Math.PI) * dotR * 0.7, cy + Math.sin(dotAngle + Math.PI) * dotR * 0.28, 2.5, 0, Math.PI * 2);
+  sctx.fill();
+
+  // 数据文字
+  sctx.fillStyle = 'rgba(0,240,255,0.7)';
+  sctx.font = '12px "Courier New", monospace';
+  sctx.fillText(`ORBIT STATUS: ACTIVE`, 20, 25);
+  sctx.fillText(`T+${String(screenFrameCount).padStart(6,'0')}`, 20, 43);
+  sctx.fillText(`VEL: ${(7.8 + Math.sin(screenFrameCount*0.01)*0.1).toFixed(2)} km/s`, 20, 61);
+  sctx.fillText(`ALT: ${(420 + Math.sin(screenFrameCount*0.007)*5).toFixed(1)} km`, 20, 79);
+  sctx.fillText(`>> DATA_STREAM_ACTIVE`, 20, 105);
+  sctx.fillText(`>> QUANTUM_LINK: STABLE`, 20, 123);
+  sctx.fillText(`>> NODE_07: CONNECTED`, 20, 141);
+
+  // 底部波形
+  sctx.strokeStyle = 'rgba(0,240,255,0.5)';
+  sctx.lineWidth = 1.5;
+  sctx.beginPath();
+  for (let x = 0; x < 512; x += 2) {
+    const y = 260 + Math.sin(x * 0.03 + screenFrameCount * 0.05) * 12 + Math.sin(x * 0.07 + screenFrameCount * 0.03) * 8;
+    if (x === 0) sctx.moveTo(x, y);
+    else sctx.lineTo(x, y);
+  }
+  sctx.stroke();
+
+  screenTex.needsUpdate = true;
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  const delta = clock.getDelta();
+  const elapsed = performance.now() * 0.001;
+
+  controls.update();
+
+  // 地球旋转
+  earth.rotation.y += delta * 0.08;
+
+  // 星体缓慢旋转
+  stars.rotation.y += delta * 0.015;
+  stars.rotation.x += delta * 0.005;
+  nebula.rotation.y += delta * 0.02;
+
+  // 粒子浮动
+  const posArray = particles.geometry.attributes.position.array;
+  for (let i = 0; i < particlesCount; i++) {
+    posArray[i * 3 + 1] += Math.sin(elapsed * 0.5 + i * 0.1) * 0.002;
+    if (posArray[i * 3 + 1] > 4.8) posArray[i * 3 + 1] = 0;
+    if (posArray[i * 3 + 1] < 0) posArray[i * 3 + 1] = 4.8;
+  }
+  particles.geometry.attributes.position.needsUpdate = true;
+
+  // 海报呼吸光
+  const glowIntensity = 1 + Math.sin(elapsed * 1.5) * 0.5;
+  posterGroup.userData.glowElements.forEach(el => {
+    el.material.emissiveIntensity = glowIntensity;
+  });
+
+  // 屏幕光呼吸
+  screenLight.intensity = 18 + Math.sin(elapsed * 0.8) * 4;
+  bedGlow.intensity = 7 + Math.sin(elapsed * 1.1 + 1) * 3;
+
+  // 更新时钟
+  updateAnalogClock();
+  updateDigitalClock();
+
+  // 每3帧更新屏幕纹理
+  if (screenFrameCount % 3 === 0) {
+    updateScreenTexture();
+  }
+
+  // 植物呼吸
+  [plant1, plant2, plant3].forEach((plant, idx) => {
+    plant.children.forEach((child, ci) => {
+      if (child.material && child.material.emissiveIntensity !== undefined) {
+        child.material.emissiveIntensity = child.material.emissiveIntensity ||
+          (0.6 + Math.sin(elapsed * 1.3 + idx + ci * 0.7) * 0.4);
+      }
+    });
+  });
+
+  renderer.render(scene, camera);
+}
+
+// ==================== 响应式处理 ====================
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ==================== 启动 ====================
+// 初始时钟更新
+updateDigitalClock();
+updateAnalogClock();
+updateScreenTexture();
+
+// 显示加载完成,开始场景
+setTimeout(() => {
+  loadingEl.classList.add('hidden');
+  // 初始加载完毕后允许移动
+  controls.target.set(0, 2.2, -2);
+  controls.update();
+}, 1200);
+
+// 开始渲染
+animate();
+
+console.log('%c 🚀 难言明 · 太空空间站已就绪 %c|%c 拖拽鼠标探索房间 %c|%c 点击墙上海报查看简历',
+  'color:#00f0ff;font-size:16px;',
+  'color:#d400ff;',
+  'color:#fff;',
+  'color:#d400ff;',
+  'color:#fff;');
+</script>
+</body>
+</html>
